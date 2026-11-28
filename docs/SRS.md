@@ -1,9 +1,21 @@
 # Software Requirements Specification
 ## Daraayi — AI-Powered Personal Finance & Wealth Management Platform
-**Version:** 1.0  
+**Version:** 1.4  
 **Date:** 2026-11-28  
 **Status:** Draft — Pending Legal and Stakeholder Review  
 **Authoritative Source:** Daraayi PRD v1.1 — Revised & Reconciled
+
+---
+
+### Revision History
+
+| Version | Date | Summary of Changes |
+|---------|------|-------------------|
+| 1.0 | 2026-11-28 | Initial complete SRS derived from PRD v1.1 |
+| 1.1 | 2026-11-28 | Quality audit: fixed savings-contribution double-count (FC-010, FC-003); added "Savings Contribution" system category (FR-044); clarified FR-030 last-account deletion; added data-export and account-deletion FRs (FR-087, FR-088); added offline-sync safety requirements (NFR-013–016); fixed AC-016 bad FC-078 reference; fixed Section 16 AC count header; fixed NFR-010 label; fixed FR-?? in RTM; added launch-deferral notes to INT-003, INT-006, SUB-010; updated Appendix A counts; updated Appendix B |
+| 1.2 | 2026-11-28 | Consistency audit: resolved SUB-003 / FR-087 export conflict; fixed AC-028 and AC-015 against FC-003 (Savings Contribution exclusion); excluded "Savings Contribution" from budget creation (FR-048); clarified NFR-009 offline read scope and write-queue scope; updated RTM (FR-088 in v1.0 scope, AC-034, NFR-016); clarified FR-026 and FR-030 Savings Contribution transaction lifecycle on account deletion; updated Appendix B |
+| 1.3 | 2026-11-28 | Targeted consistency corrections: rewrote FC-011 and AC-028 to correctly distinguish top-5 subtotal from full monthly expenses total; added FC-010 points 7–8 (goal contribution deletion lifecycle, auto-created transaction lock) and extended AC-034; corrected Section 2.3 offline connectivity statement; added DEP-005 (OQ-7 SBP/SECP review); updated CON-010 to reference OQ-7; restructured OQ table with explicit blocker key; Appendix B updated |
+| 1.4 | 2026-11-28 | Final targeted corrections: added FC-010 point 8 exception to FR-034 and FR-035; added SC transaction protection caveat to AC-006; extended FR-026 so option (a) clears and option (b) updates the goal contribution record's account reference on account deletion; Appendix B updated |
 
 ---
 
@@ -134,7 +146,7 @@ The v1.0 system provides:
 - **Client:** Any modern browser supporting ES2020, CSS Grid, and Web App Manifest (Chrome 90+, Firefox 90+, Safari 15+, Samsung Internet 14+). JavaScript must be enabled.
 - **PWA install:** Supported on Android Chrome (all versions) and iOS 16.4+ (requires add-to-home-screen for push notifications; browsing without install is fully functional)
 - **Minimum viewport:** 375px width (iPhone SE 2020)
-- **Connectivity:** Requires internet connectivity for all write operations; dashboard and transaction list readable from PWA cache when offline
+- **Connectivity:** Transaction creation is supported offline via a client-side write queue (see NFR-009–NFR-016); all other write operations (editing or deleting a transaction, creating or editing a budget, creating or editing a goal) require internet connectivity and fail gracefully with a "No internet connection" message when offline. The dashboard, transaction list, account balances, budget progress, and goal progress are readable from the PWA cache when offline.
 - **Server:** Cloud-hosted (specific provider and region: OQ, see Section 17). Linux-based operating system.
 
 ### 2.4 Design and Implementation Constraints
@@ -253,7 +265,7 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **FR-025** The system shall allow a logged-in user to rename a financial account.
 
-**FR-026** The system shall allow a logged-in user to delete a financial account. If the account has associated transactions, the system shall present two options before deletion: (a) delete the account and all associated transactions, or (b) reassign all associated transactions to a different account selected by the user.
+**FR-026** The system shall allow a logged-in user to delete a financial account. If the account has associated transactions, the system shall present two options before deletion: (a) delete the account and all associated transactions, or (b) reassign all associated transactions to a different account selected by the user. Both options apply uniformly to all transaction types including "Savings Contribution" transactions auto-created by goal contributions linked to this account. If option (a) is chosen, those Savings Contribution transactions are deleted; the linked goals' total_saved values are unaffected because goal balances are computed from goal contribution records, not from transaction aggregation (FC-010 point 1). Additionally, the linked goal contribution records' account references shall be cleared atomically (set to unlinked), so no contribution record retains a reference to the deleted account. If option (b) is chosen, Savings Contribution transactions are reassigned to the new account like any other expense transaction; the user shall be warned that any reassigned Savings Contribution transactions will continue to reduce the balance of the destination account. Additionally, when an auto-created Savings Contribution transaction is reassigned, the linked goal contribution record's account reference shall be updated atomically to point to the new destination account, so that neither the transaction nor the contribution record retains any reference to the deleted account.
 
 **FR-027** The system shall display each financial account's current balance. The balance shall be calculated by the backend as: opening balance + sum of income transactions − sum of expense transactions associated with that account.
 
@@ -261,7 +273,7 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **FR-029** The system shall display all of the user's financial accounts on the main dashboard, showing account name, type, and current balance.
 
-**FR-030** The system shall prevent deletion of the user's last remaining financial account if doing so would leave the account list empty and unrecoverable without an alternative. *(Note: this is a UX consideration; the system may allow it with a strong warning that all data will be lost.)*
+**FR-030** The system shall allow deletion of a user's last remaining financial account only after presenting a confirmation dialogue that explicitly states: "Deleting this account will also delete all transactions (including Savings Contribution transactions) associated with it. Budget records will also be deleted. Your savings goal totals will not change. This cannot be undone." The user must actively confirm before deletion proceeds. After deletion the user arrives at the empty-state dashboard and may create a new account. *(Rationale: preventing deletion entirely creates a support burden and frustrates users who want a fresh start. Mandatory explicit confirmation is the correct control. The dialogue clarifies that goal totals are unaffected because goal balances are authoritative from contribution records per FC-010 point 1.)*
 
 ### 4.3 Transaction Management
 
@@ -278,9 +290,9 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **FR-033** The system shall reject a transaction with a date more than 1 day in the future (server-side validation).
 
-**FR-034** The system shall allow a logged-in user to edit any existing transaction they own. All fields defined in FR-031 shall be editable. Editing a transaction shall update all derived values (account balance, budget progress, monthly summary) immediately.
+**FR-034** The system shall allow a logged-in user to edit any existing transaction they own. All fields defined in FR-031 shall be editable. Editing a transaction shall update all derived values (account balance, budget progress, monthly summary) immediately. **Exception:** automatically generated Savings Contribution transactions (those linked to a goal contribution record per FC-010 point 2) shall not be directly editable from the transaction list UI; the system shall display the protection message defined in FC-010 point 8 and direct the user to the goal contribution instead.
 
-**FR-035** The system shall allow a logged-in user to delete any existing transaction they own. Deletion shall update all derived values immediately.
+**FR-035** The system shall allow a logged-in user to delete any existing transaction they own. Deletion shall update all derived values immediately. **Exception:** automatically generated Savings Contribution transactions (those linked to a goal contribution record per FC-010 point 2) shall not be directly deletable from the transaction list UI; the system shall display the protection message defined in FC-010 point 8. To remove such a transaction, the user must delete the originating goal contribution (FC-010 point 7).
 
 **FR-036** The system shall display the user's transactions as a paginated list, with 50 transactions per page by default.
 
@@ -300,7 +312,9 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **FR-043** The system shall provide a set of pre-seeded system categories that are visible to all users. These categories shall not be deletable by any user.
 
-**FR-044** System categories shall include at minimum the following expense categories: Food & Groceries, Transport, Utilities, Healthcare, Education, Clothing & Apparel, Entertainment & Leisure, Rent / EMI, Fuel, Dining Out, Mobile & Internet, Insurance, Household & Maintenance, Zakat / Sadaqah, Remittances Sent, Shopping (Online/Retail), Personal Care, Children & Family, Subscriptions, Other Expense.
+**FR-044** System categories shall include at minimum the following expense categories: Food & Groceries, Transport, Utilities, Healthcare, Education, Clothing & Apparel, Entertainment & Leisure, Rent / EMI, Fuel, Dining Out, Mobile & Internet, Insurance, Household & Maintenance, Zakat / Sadaqah, Remittances Sent, Shopping (Online/Retail), Personal Care, Children & Family, Subscriptions, Savings Contribution, Other Expense.
+
+> **"Savings Contribution" is a system-reserved category.** It is used exclusively for transactions auto-created when a user links a savings goal contribution to a financial account (see FC-010). Users may select this category manually but it carries the same calculation exclusions (excluded from monthly expense totals and from all budget progress). It must not be deletable, renamable, or reassignable to income type.
 
 **FR-045** System categories shall include at minimum the following income categories: Salary, Business Income, Freelance / Consulting, Rental Income, Remittances Received, Gift / Inheritance, Investment Return, Other Income.
 
@@ -312,7 +326,7 @@ An internal Daraayi team member with privileged database access for support, inc
 
 ### 4.5 Budget Management
 
-**FR-048** The system shall allow a logged-in user to create a budget by specifying: category (required, one of the expense system categories), monthly limit (required, positive integer paisa), period (required, calendar month and year).
+**FR-048** The system shall allow a logged-in user to create a budget by specifying: category (required, one of the expense system categories **excluding the system-reserved "Savings Contribution" category**), monthly limit (required, positive integer paisa), period (required, calendar month and year). The "Savings Contribution" category shall not appear as a selectable option in the budget creation flow, because Savings Contribution transactions are excluded from budget progress calculations (FC-006, FC-010 point 3) and a budget for that category would always display 0% progress.
 
 **FR-049** A user shall not be able to create two budgets for the same category in the same calendar month. The system shall reject the duplicate with a clear error.
 
@@ -395,6 +409,12 @@ An internal Daraayi team member with privileged database access for support, inc
 **FR-085** If OQ-8 (payment gateway) is unresolved at launch, the system shall support a manual activation flow: the user submits a payment request form, the ops team activates Pro within 24 hours, and an automated confirmation email is sent. This bridge flow must be replaced by an automated gateway integration within 30 days of launch.
 
 **FR-086** The system shall enforce subscription-tier feature caps at the API layer, not only in the UI. A request that exceeds a Free tier cap shall be rejected with HTTP 403 and a machine-readable error code (e.g., `free_tier_limit_exceeded`), regardless of whether a client-side cap was shown.
+
+### 4.9 User Data Management
+
+**FR-087** The system shall allow any logged-in user (Free or Pro) to export all their own data as a downloadable JSON file. The export shall include: profile data (name, email, timezone, currency preference), all financial accounts (name, type, opening balance), all transactions (all fields, no date range restriction regardless of subscription tier), all budgets, all savings goals, and all goal contributions. The JSON export format shall be documented in the developer/user docs so users can interpret the file without needing Daraayi. The export must complete and begin downloading within 60 seconds for a dataset of up to 10,000 transactions.
+
+**FR-088** The system shall allow a logged-in user to permanently delete their account and all associated user data. The deletion flow shall: (a) require the user to enter their current password as a confirmation step before initiating deletion; (b) display a final warning that lists what will be deleted and states that the action is irreversible and data cannot be recovered; (c) immediately revoke all active sessions upon confirmation; (d) send a deletion confirmation email to the user's registered address within 5 minutes; (e) complete permanent deletion of all user-owned data (transactions, accounts, budgets, goals, contributions, profile) within 30 calendar days. If the user has an active Pro subscription at the time of deletion, the terms of service (OQ-6) govern refund eligibility; this SRS makes no commitment on refunds.
 
 ---
 
@@ -518,7 +538,7 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **FC-002** Account balance shall be computed as: opening_balance_paisa + Σ(income transactions paisa) − Σ(expense transactions paisa), where the sums are over all transactions associated with that account, with no date range restriction.
 
-**FC-003** Monthly total expenses shall be computed as: Σ(expense transactions paisa) where transaction date falls within the calendar month (using the user's configured timezone) and the transaction type is expense.
+**FC-003** Monthly total expenses shall be computed as: Σ(expense transactions paisa) where transaction date falls within the calendar month (using the user's configured timezone), the transaction type is expense, AND the transaction category is NOT "Savings Contribution". Savings Contribution transactions reduce account balances (FC-002) but are excluded from monthly expense totals to avoid inflating reported spending figures. The monthly summary is intended to reflect money spent on living expenses and consumption, not money moved into savings.
 
 **FC-004** Monthly total income shall be computed as: Σ(income transactions paisa) where transaction date falls within the calendar month.
 
@@ -532,9 +552,25 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **FC-009** When a transaction is edited or deleted, all dependent computed values (account balance, affected budget progress, monthly summary totals) shall be recomputed atomically or within 1 second. No derived value shall be stored in a stale state for more than 1 second after a qualifying data change.
 
-**FC-010** When a goal contribution is linked to a financial account, the system shall create a corresponding expense transaction in that account for the contribution amount, categorised as a system-defined "Savings Transfer" category (which is exempt from budget calculations). The goal balance and the account balance shall both update. If the account has insufficient balance, the system shall warn but shall not block the contribution (the account may go negative).
+**FC-010** When a goal contribution is linked to a financial account, the system shall behave as follows to prevent double-counting and maintain internal consistency:
 
-**FC-011** The sum of all displayed line items in the monthly category breakdown shall equal the displayed monthly total expenses (within 1 paisa rounding tolerance for display purposes).
+1. **Goal balance update:** The contribution amount is added directly to the goal's total_saved. The goal's total_saved is authoritative and is computed from the goal's own contribution records, not by aggregating any transaction category. This prevents any coupling between account transactions and goal balances.
+
+2. **Account balance update:** The system creates a corresponding transaction of type expense, category "Savings Contribution", for the contribution amount on the contribution date. This transaction is included in the account balance calculation (FC-002) and reduces the account balance. It is the sole mechanism by which a linked contribution reduces a financial account balance.
+
+3. **Calculation exclusions:** Savings Contribution transactions are excluded from: (a) monthly total expenses (FC-003); (b) budget progress calculations (FC-006); (c) budget alert evaluation (FR-056, FR-057). They are included in account balance calculation (FC-002) only.
+
+4. **Transaction list visibility:** Savings Contribution transactions appear in the transaction list with a visual indicator (e.g., a goal icon or "Savings Contribution" label) distinguishing them from regular expense transactions. They may be filtered by the "Savings Contribution" category.
+
+5. **Insufficient balance warning:** If the account balance after the contribution would be negative, the system shall display a clear warning before the user confirms. The user may still proceed; the account balance may go negative (this is valid for credit card accounts or deliberate overdraft tracking).
+
+6. **Goal deletion:** If a goal is deleted, the Savings Contribution transactions created for that goal's contributions shall remain associated with their respective financial accounts and continue to reduce those account balances. The goal deletion confirmation dialogue shall state: "Associated savings contribution transactions in your accounts will remain and continue to affect your account balances."
+
+7. **Goal contribution deletion:** When a user deletes an individual goal contribution that created a corresponding auto-linked Savings Contribution transaction (per point 2), the system shall atomically delete that Savings Contribution transaction in the same operation. The goal's total_saved shall be recomputed immediately after deletion (FR-066). The confirmation dialogue shall state both effects: how much the goal balance will decrease and that the corresponding account transaction will be removed (increasing the account balance by the contribution amount).
+
+8. **Auto-created transaction protection:** Savings Contribution transactions auto-created by this rule (those linked to a specific goal contribution record) shall not be directly editable or deletable from the transaction list UI. If a user attempts to edit or delete such a transaction, the system shall display the message: "This transaction was created automatically for a savings goal contribution. To modify it, edit or delete the goal contribution from your savings goals." Transactions where the user manually selected the 'Savings Contribution' category (not auto-created by this rule) are editable and deletable from the transaction list normally and follow the same rules as any other expense transaction.
+
+**FC-011** The monthly category breakdown shall display the top 5 expense categories (by amount) for the selected month, or all expense categories when fewer than 5 have transactions (consistent with FR-071 and FR-072). Each displayed line-item amount shall exactly match that category's total expense amount for the month (within 1 paisa rounding tolerance). The relationship between the breakdown and the total depends on how many categories have transactions: (a) **5 or fewer expense categories:** the sum of all displayed line items equals the displayed monthly total expenses; (b) **more than 5 expense categories:** the displayed breakdown shows only the top 5 — their line-item sum represents a top-5 subtotal that is less than the displayed monthly total expenses, and both figures shall be internally consistent. The displayed monthly total expenses is computed by FC-003 and displayed as a separate figure; the top-5 breakdown is a summary view, not an exhaustive enumeration.
 
 **FC-012** The system shall not display different totals for the same period in different views (e.g., dashboard summary total must equal transaction list sum for the same filter). Consistency is a hard requirement, not a guideline.
 
@@ -667,13 +703,21 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **NFR-008** The system shall implement graceful degradation: if a non-critical service (e.g., email delivery queue) is temporarily unavailable, the core transaction entry and viewing functions shall continue to operate.
 
-**NFR-009** The PWA shall provide read-only offline capability: a user who has previously loaded the dashboard shall be able to view their cached transaction list and account balances when connectivity is lost. Write operations shall be queued and synced automatically when connectivity is restored.
+**NFR-009** The PWA shall provide offline capability as follows: **(a) Offline reads supported:** A user who has previously loaded the dashboard shall be able to view the cached dashboard summary, transaction list, account balances, budget progress, and savings goal progress when connectivity is lost. These views are served from the client-side cache and do not require a network request. **(b) Offline writes (transaction creation only, v1.0):** Transaction creation is the only write operation that is queued offline and synced automatically when connectivity is restored. All other write operations (editing or deleting a transaction, creating or editing a budget or goal) shall fail gracefully with a "No internet connection" message and shall not be queued. See NFR-010 to NFR-016 for queue depth, ordering, failure handling, and idempotency behaviour.
 
-**NFR-010** Offline write queuing (FR requirement: NFR-009) applies to transaction creation only in v1.0. Queue depth shall be capped at 50 pending writes per session; writes beyond the cap shall be rejected with a user-visible message.
+**NFR-010** Offline write queuing (see NFR-009 part b) applies to transaction creation only in v1.0. Queue depth shall be capped at 50 pending writes per session; writes beyond the cap shall be rejected with a user-visible message indicating that the queue is full and the user should reconnect before creating further transactions.
 
 **NFR-011** The system shall recover from a single instance failure (application server crash) within 60 seconds via automatic restart or failover, without data loss.
 
 **NFR-012** The system shall implement horizontal scaling capability: the application server tier shall be stateless (no local session storage), permitting multiple instances to serve requests simultaneously without coordination issues.
+
+**NFR-013** Each transaction create request shall include a client-generated idempotency key (UUID v4) in the `Idempotency-Key` request header. The server shall store this key after accepting the request and shall reject any duplicate request presenting the same key within 24 hours, returning HTTP 409 with error code `duplicate_request`. This prevents the same offline-queued transaction from being created twice when a client retries after a timeout or uncertain connectivity.
+
+**NFR-014** Offline-queued write operations shall be flushed to the server in the order in which the user created them (first-in, first-out). Out-of-order delivery is not permitted because transaction ordering affects account balances (FC-002) and budget progress (FC-006).
+
+**NFR-015** When an offline-queued write fails on sync (the server rejects it, e.g., validation error or idempotency conflict), the system shall: (a) notify the user with the name/date of the failed write and the reason (e.g., "Transaction on 15 Nov could not be saved: invalid amount"); (b) allow the user to discard the failed write or edit and resubmit it; (c) continue syncing subsequent queued writes that are independent of the failed one, so a single failure does not permanently block the queue.
+
+**NFR-016** The offline sync state shall be visible to the user at all times when pending writes exist: a persistent UI indicator shall show the count of queued writes, and a "Syncing…" state when a sync is in progress. The indicator shall be cleared only when all writes have been confirmed by the server.
 
 ---
 
@@ -757,13 +801,13 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **INT-002** The sending domain shall have SPF, DKIM, and DMARC DNS records configured and verified before the first email is sent in production.
 
-**INT-003** The email sending domain and IP address used for transactional email shall be separate from any domain/IP used for marketing email.
+**INT-003** The email sending domain and IP address used for transactional email shall be separate from any domain/IP used for marketing email. *(Launch deferral: if no marketing email is planned for the v1.0 launch, domain separation is not required at launch. It must be in place before any marketing email is ever sent.)*
 
 **INT-004** The system shall handle email delivery failures gracefully: a failed delivery attempt shall be retried up to 3 times with exponential backoff before the attempt is abandoned and logged as failed.
 
 **INT-005** The system shall respect email bounce notifications from the email provider: hard-bounced addresses shall be marked as undeliverable and no further emails shall be sent to them.
 
-**INT-006** The system shall process unsubscribe requests for marketing email (not applicable to critical transactional email: verification, password reset, payment confirmation).
+**INT-006** The system shall process unsubscribe requests for marketing email (not applicable to critical transactional email: verification, password reset, payment confirmation). *(Launch deferral: if no marketing emails are sent at v1.0 launch, this requirement may be deferred. It becomes a hard requirement before the first marketing email send and must not be deferred beyond that point.)*
 
 **INT-007** Email deliverability to Gmail, Outlook, and Yahoo shall be verified using an email seed testing tool before the production launch.
 
@@ -795,7 +839,7 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **SUB-002** When a Free tier user attempts to exceed a cap (4th account, 4th budget, 2nd goal), the API shall return HTTP 403 with error code `free_tier_limit_exceeded` and a message indicating the specific limit and how to upgrade.
 
-**SUB-003** When a Free tier user requests transactions older than 6 months (via filter or export), the API shall return a 403 with error code `free_tier_history_limit`.
+**SUB-003** When a Free tier user requests transactions older than 6 months via the transaction list filter or monthly summary navigation, the API shall return a 403 with error code `free_tier_history_limit`. This restriction applies to FR-040 (transaction list view) and FR-076 (monthly summary navigation) only. The data export endpoint (FR-087) is explicitly exempt: a Free tier user's export shall include all transactions without a date range restriction, consistent with MT-007 and AC-031.
 
 **SUB-004** Upon downgrade from Pro to Free (at billing period end), no existing data shall be deleted. The user retains read access to all historical data. Write access to new records is capped at Free tier limits going forward.
 
@@ -809,7 +853,7 @@ An internal Daraayi team member with privileged database access for support, inc
 
 **SUB-009** The monthly subscription billing date shall be fixed to the day of the month on which the user first upgraded. If the upgrade date is on a day that does not exist in a given month (e.g., 31st), the billing date shall roll to the last day of the month.
 
-**SUB-010** Annual subscriptions shall bill on the same calendar day each year. Pro access is granted immediately on annual subscription and lapses on the same date the following year.
+**SUB-010** Annual subscriptions shall bill on the same calendar day each year. Pro access is granted immediately on annual subscription and lapses on the same date the following year. *(Launch complexity note: annual billing adds payment gateway configuration and proration complexity. If the selected gateway (OQ-8) does not support annual recurring billing at launch, a monthly-only launch is acceptable. Annual billing must be added within 60 days of launch.)*
 
 **SUB-011** The system shall send a renewal reminder email to Pro users 7 days before their next billing date.
 
@@ -871,7 +915,7 @@ An internal Daraayi team member with privileged database access for support, inc
 
 ## 16. Acceptance Criteria
 
-This section defines measurable, testable acceptance criteria for each P0 feature group. Criteria are numbered AC-001 through AC-040 and are traceable to functional requirements.
+This section defines measurable, testable acceptance criteria for each P0 feature group. Criteria are numbered AC-001 through AC-034 and are traceable to functional requirements.
 
 **AC-001** *(FR-001 to FR-011)* A new user can register with a valid email and password, receive a verification email within 60 seconds, click the verification link, and reach the main dashboard. An unverified user attempting to log in is redirected to a "verify your email" screen and cannot access the dashboard.
 
@@ -883,7 +927,7 @@ This section defines measurable, testable acceptance criteria for each P0 featur
 
 **AC-005** *(FR-023, FR-050, FR-062)* A Free tier user attempting to create a 4th account, a 4th budget, or a 2nd goal sees an upgrade prompt, not an error or silent failure. The upgrade prompt appears within the same user action (no additional navigation required).
 
-**AC-006** *(FR-031 to FR-035)* A user can create a transaction with all required fields. The transaction appears in the transaction list immediately. The transaction can be edited and deleted. Editing a transaction updates account balance and budget progress within 1 second.
+**AC-006** *(FR-031 to FR-035)* A user can create a transaction with all required fields. The transaction appears in the transaction list immediately. The transaction can be edited and deleted (for manually-created transactions; auto-generated Savings Contribution transactions are protected — see AC-034 and FC-010 point 8). Editing a transaction updates account balance and budget progress within 1 second.
 
 **AC-007** *(FR-032, FR-033)* Attempting to save a transaction with amount ≤ 0 returns a field-level validation error. Attempting to save a transaction with a date more than 1 day in the future returns a validation error. Neither error resets other successfully entered form fields.
 
@@ -901,9 +945,9 @@ This section defines measurable, testable acceptance criteria for each P0 featur
 
 **AC-014** *(FR-061 to FR-068)* A user can create a savings goal, record a contribution, and see updated progress (amount saved, percentage, days remaining) within 1 second.
 
-**AC-015** *(FR-070 to FR-079)* The monthly summary displays correct total income, total expenses, and net for the selected month. The figures match the transaction list filtered to the same month. Top-5 category percentages sum to 100% (or less if fewer than 5 categories have expenses). Month-over-month comparison is correct.
+**AC-015** *(FR-070 to FR-079)* The monthly summary displays correct total income, total expenses, and net for the selected month. The displayed totals match the transaction list filtered to the same month (with Savings Contribution transactions excluded from expenses, per FC-003). Each top-5 category percentage represents that category's share of the displayed monthly total expenses. When there are 5 or fewer expense categories with transactions, the top-5 percentages sum to 100%. When more than 5 expense categories have transactions, the top-5 percentages sum to less than 100%. Month-over-month comparison is correct.
 
-**AC-016** *(FR-074, FC-001, FC-078)* The monthly summary chart data is returned by the API as pre-computed values; the client does not aggregate raw transactions to generate chart data. This is verifiable by inspecting the network response.
+**AC-016** *(FR-074, FR-078, FC-001)* The monthly summary chart data is returned by the API as pre-computed aggregated values; the client does not aggregate raw transactions to generate chart data. This is verifiable by inspecting the network response: the monthly summary endpoint returns category totals and overall income/expense totals, not a raw transaction array.
 
 **AC-017** *(FR-080 to FR-086)* A Free tier user can initiate an upgrade to Pro. After successful payment (or manual activation), the user immediately gains Pro access. After downgrade or expiry, existing data is preserved and readable; new records are capped at Free tier limits.
 
@@ -927,11 +971,19 @@ This section defines measurable, testable acceptance criteria for each P0 featur
 
 **AC-027** *(SEC-006)* No parameterised query test (OWASP ZAP or equivalent DAST scan) finds SQL injection vulnerability in any API endpoint before launch.
 
-**AC-028** *(FC-011)* The sum of all displayed top-5 category amounts in the monthly summary is equal to the sum of all expense transactions for the same month (verified by inserting known test transactions and checking that the aggregates match).
+**AC-028** *(FC-011, FR-071, FR-072)* Two test scenarios verify the monthly category breakdown. In both, include at least one Savings Contribution transaction and confirm it does not appear in the category breakdown and does not alter the displayed monthly total expenses. **(a) ≤5 expense categories (non-Savings-Contribution):** the sum of all displayed category line-item amounts equals the displayed monthly total expenses (which excludes Savings Contribution transactions per FC-003). **(b) >5 expense categories:** the sum of the displayed top-5 line-item amounts is less than the displayed monthly total expenses; each of the five displayed amounts matches its category's actual expense total for the month; the remaining categories contribute to the displayed total but are not shown as individual line items in the breakdown; the top-5 subtotal plus the remaining categories' totals equals the displayed monthly total expenses.
 
 **AC-029** *(FC-012)* The total expenses shown in the dashboard summary widget equals the total expenses shown in the monthly summary view for the same current month.
 
 **AC-030** *(BR-003)* All PKR amounts displayed in the UI use South Asian number formatting: 100,000 is displayed as "1,00,000", 1,000,000 as "10,00,000".
+
+**AC-031** *(FR-087)* A logged-in user (Free or Pro) can initiate a data export from account settings. The downloaded file is valid JSON. It contains all transactions without a date restriction (a Free tier user's export includes transactions older than 6 months). It includes accounts, budgets, goals, and goal contributions. The export begins downloading within 60 seconds for a dataset of up to 10,000 transactions.
+
+**AC-032** *(FR-088)* A logged-in user can initiate account deletion. The flow requires password entry before proceeding. After confirmation: the user's current session is invalidated immediately; a confirmation email is sent within 5 minutes; the user cannot log back in with the same credentials; all user-owned data is confirmed absent from the live system within 30 calendar days.
+
+**AC-033** *(NFR-013, NFR-014)* When a transaction is created while offline and the client syncs on reconnection: the transaction is created exactly once on the server. A second sync attempt using the same idempotency key returns HTTP 409 and does not create a duplicate. When two transactions are created offline in sequence, they appear in the transaction list in the order they were created (not reversed or reordered by the server).
+
+**AC-034** *(FC-010, FC-002, FC-003, FC-006, FR-066)* After recording a savings goal contribution of PKR 10,000 linked to a financial account: (a) the goal's total_saved increases by exactly PKR 10,000; (b) the linked account's current balance decreases by exactly PKR 10,000; (c) the monthly total expenses in the monthly summary do NOT increase (the contribution does not appear in the spending breakdown); (d) no active budget for any category shows an increase in amount spent; (e) a Savings Contribution transaction appears in the transaction list for that account with the correct date and amount. All five assertions must hold simultaneously. Additionally, the lifecycle is verified: (f) attempting to edit or delete the auto-created Savings Contribution transaction directly from the transaction list displays the system-protection message directing the user to the goal contribution instead (FC-010 point 8); (g) deleting the goal contribution atomically removes the Savings Contribution transaction from the account, restores the account balance, and reduces the goal's total_saved by PKR 10,000 (FC-010 point 7); no orphaned transaction or inconsistent balance remains after deletion.
 
 ---
 
@@ -955,7 +1007,7 @@ This section defines measurable, testable acceptance criteria for each P0 featur
 
 **CON-009** This SRS does not specify database schema, infrastructure architecture, or programming language choices. Those are implementation decisions.
 
-**CON-010** The system must not be deployed to production until: AC-018 (cross-tenant probe tests) passes in CI, AC-025 (backup restore test) is documented, AC-027 (SQL injection scan) passes, and OQ-6 (legal review) is signed off.
+**CON-010** The system must not be deployed to production until: AC-018 (cross-tenant probe tests) passes in CI, AC-025 (backup restore test) is documented, AC-027 (SQL injection scan) passes, OQ-6 (privacy policy and terms of service legal review) is signed off, and OQ-7 (SBP/SECP regulatory compliance confirmation) is confirmed in writing (DEP-005).
 
 ### 17.3 Dependencies
 
@@ -967,20 +1019,24 @@ This section defines measurable, testable acceptance criteria for each P0 featur
 
 **DEP-004** Automated backup configuration (LOG-014 to LOG-016) must be in place and tested (LOG-019) before launch.
 
+**DEP-005** Prior to production launch, the team must obtain a written confirmation from a qualified Pakistani legal or regulatory advisor that the system's implemented security controls (SEC-001 to SEC-015), data-retention policies (LOG requirements), and audit logging (LOG-001 to LOG-006) comply with current SBP and SECP requirements for a personal finance application that does not hold, transmit, or custody user funds (OQ-7). If additional technical requirements are identified during this review, they must be added to this SRS before the system is deployed. This requirement is distinct from the privacy policy and terms of service review (OQ-6 / DEP-002), which covers legal documents, not technical controls.
+
 ### 17.4 Open Questions
 
 The following open questions from PRD v1.1 are carried forward unresolved. No requirements in this SRS depend on their resolution unless explicitly noted.
 
+**Blocks key:** "**Hard launch blocker**" = cannot deploy to production without resolving (backed by DEP or CON-010). "**Launch (workaround exists)**" = may launch if workaround is in place. "**Pre-launch (confirm)**" = must be reviewed/confirmed before launch but may not require new requirements. "**Launch (decision needed)**" = needs a team decision before launch but does not block engineering. "**Phase 1.x**" = not needed for v1.0 launch.
+
 | ID | Question | Blocks |
 |----|----------|--------|
-| OQ-1 | Is "Daraayi" the final brand name? Trademark check required in Pakistan. | Launch |
+| OQ-1 | Is "Daraayi" the final brand name? Trademark check required in Pakistan. | **Pre-launch (confirm)** — a closed beta may proceed while the check is in progress; public general launch requires trademark clearance |
 | OQ-2 | SECP classification of investment research features — does displaying market data alongside a user portfolio constitute "investment advisory"? | Phase 1.2 |
-| OQ-3 | Pro tier pricing (PKR 399 vs 599 vs 799/month) — requires willingness-to-pay survey with 100+ target users. | Launch (pricing) |
+| OQ-3 | Pro tier pricing (PKR 399 vs 599 vs 799/month) — requires willingness-to-pay survey with 100+ target users. | **Launch (decision needed)** — pricing must be set before public launch marketing |
 | OQ-4 | Process for obtaining and refreshing PSX stock Shariah compliance labels. | Phase 1.2 |
 | OQ-5 | CDNS National Savings data freshness — no public API; manual monitoring, automation, or data vendor required. | Phase 1.2 |
-| OQ-6 | Pakistani legal advisor review of privacy policy and terms of service (PDPA compliance). | **Launch (hard blocker)** |
-| OQ-7 | SBP/SECP regulations on data retention, encryption, and audit requirements for a personal finance app that does not hold funds. | Launch |
-| OQ-8 | Payment gateway selection (JazzCash Merchant, Easypaisa Merchant, Telr, HBL PayConnect, or Paymob). | **Launch (or manual bridge)** |
+| OQ-6 | Pakistani legal advisor review of privacy policy and terms of service (PDPA compliance). | **Hard launch blocker** (DEP-002, CON-010) |
+| OQ-7 | SBP/SECP regulations on data retention, encryption, and audit requirements for a personal finance app that does not hold funds. Confirm existing SEC-001–SEC-015 and LOG requirements are sufficient; add requirements if they are not. | **Hard launch blocker** (DEP-005, CON-010) |
+| OQ-8 | Payment gateway selection (JazzCash Merchant, Easypaisa Merchant, Telr, HBL PayConnect, or Paymob). | **Launch (workaround exists)** — manual bridge fallback FR-085 (DEP-001); automated gateway required within 30 days of launch |
 | OQ-9 | LLM data routing compliance: does sending anonymized transaction summaries to an overseas LLM API comply with SBP cloud data policy and Pakistani data protection regulations? | Phase 1.1 AI features |
 | OQ-10 | iOS Web Push UX strategy: add-to-home-screen gate vs. email as primary notification channel for iOS users. | Phase 1.1 push notifications |
 | OQ-11 | PSX and MUFAP market data licensing costs and terms. | Phase 1.2 |
@@ -1012,7 +1068,7 @@ This matrix maps PRD v1.1 features and sections to their corresponding SRS requi
 | Sec 10.2 | Authentication | AUTH-001 to AUTH-014, FR-012 to FR-017 |
 | Sec 10.3 | Input validation | SEC-005, SEC-006, BR-001 to BR-024 |
 | Sec 10.4 | Rate limiting | AUTH-007, AUTH-008, API-005 (429) |
-| Sec 10.5 | Data privacy / user rights | MT-007, MT-008, MT-009, FR-?? (export) |
+| Sec 10.5 | Data privacy / user rights | MT-007, MT-008, MT-009, FR-087 (export), FR-088 (account deletion) |
 | Sec 10.6 | Sensitive data handling | SEC-012, LOG-008, AUTH-002, API-011, API-012 |
 | Sec 10.7 | Multi-tenant data isolation (new) | MT-001 to MT-006, AUTH-010, AUTH-011 |
 | Sec 10.8 | Authorization model (new) | AUTH-009 to AUTH-011, MT-002 |
@@ -1020,8 +1076,8 @@ This matrix maps PRD v1.1 features and sections to their corresponding SRS requi
 | Sec 11 | Accessibility (WCAG 2.1 AA) | ACC-001 to ACC-010, AC-026 |
 | Sec 11.3 | PKR formatting | BR-003, BR-004, API-010, AC-030 |
 | Sec 11.5 | First-run onboarding | Workflow 5.1, USA-006 |
-| Sec 11.6 | Performance targets | NFR-001 to NFR-012, AC-022, AC-023 |
-| Sec 12 (v1.0 tag) | MVP scope: core features listed | Fully covered by FR-001 to FR-086 and all non-FR sections |
+| Sec 11.6 | Performance targets and offline sync | NFR-001 to NFR-016, AC-022, AC-023, AC-033 |
+| Sec 12 (v1.0 tag) | MVP scope: core features listed | Fully covered by FR-001 to FR-088 and all non-FR sections |
 | Sec 12 (v1.0 tag) | Infrastructure requirements | LOG-010 to LOG-020, DEP-001 to DEP-004 |
 | Sec 15 | Technical & operational requirements | INT-001 to INT-016, LOG-007 to LOG-020, NFR-011, NFR-012 |
 | Sec 15.1 | Email delivery | INT-001 to INT-008, FR-007, FR-016, FR-058 |
@@ -1030,7 +1086,7 @@ This matrix maps PRD v1.1 features and sections to their corresponding SRS requi
 | Sec 15.5 | CI/CD pipeline | (Operational requirement; outside SRS scope; noted in CON-010) |
 | Sec 15.6 | API design | API-001 to API-014 |
 | Sec 16 | Assumptions, risks, open questions | Section 17 of this SRS |
-| Sec 17 | MVP Feature Priority Matrix (P0 items) | AC-001 to AC-030 (each P0 acceptance criterion maps here) |
+| Sec 17 | MVP Feature Priority Matrix (P0 items) | AC-001 to AC-034 (each P0 acceptance criterion maps here) |
 | Sec 17 | MVP Feature Priority Matrix (P1 items) | *Phase 1.1 — not in this SRS* |
 | Sec 17 | MVP Feature Priority Matrix (P2 items) | *Phase 1.2 — not in this SRS* |
 
@@ -1040,21 +1096,21 @@ This matrix maps PRD v1.1 features and sections to their corresponding SRS requi
 
 | Category | Count |
 |----------|-------|
-| Functional Requirements (FR-) | 86 |
+| Functional Requirements (FR-) | 88 |
 | Business Rules (BR-) | 24 |
 | Financial Calculation Rules (FC-) | 12 |
 | Authentication / Authorization (AUTH-) | 14 |
 | Multi-Tenant Isolation (MT-) | 10 |
 | API Behaviour (API-) | 14 |
-| Non-Functional Requirements (NFR-) | 12 |
+| Non-Functional Requirements (NFR-) | 16 |
 | Security Requirements (SEC-) | 15 |
 | Accessibility Requirements (ACC-) | 10 |
 | Usability Requirements (USA-) | 6 |
 | Integration Requirements (INT-) | 16 |
 | Subscription Requirements (SUB-) | 12 |
 | Logging / Monitoring / Recovery (LOG-) | 20 |
-| Acceptance Criteria (AC-) | 30 |
-| **Total** | **281** |
+| Acceptance Criteria (AC-) | 34 |
+| **Total** | **291** |
 
 ---
 
@@ -1080,4 +1136,66 @@ The following issues were identified and resolved during the final SRS review:
 
 ---
 
-*End of Daraayi SRS v1.0*
+### v1.1 Audit Changes (2026-11-28)
+
+The following issues were identified and resolved during the v1.1 quality audit:
+
+**B-9 (Resolved):** Savings goal contributions linked to a financial account caused double-counting: the contribution appeared both as a goal deposit and as a monthly expense, inflating spending reports. Resolution: (a) renamed the transaction category to "Savings Contribution" and added it to FR-044 as a system-reserved category; (b) updated FC-003 to explicitly exclude Savings Contribution transactions from monthly expense totals; (c) rewrote FC-010 to establish that goal `total_saved` is sourced from contribution records (not transaction aggregation), and to list all calculation exclusions (monthly totals, budget progress, budget alerts) alongside the single inclusion (account balance via FC-002).
+
+**B-10 (Resolved):** FR-030 contained a self-contradiction: it said the system "shall prevent" deletion of the last account, then "(system may allow it with a strong warning)". Resolution: clarified the decision — deletion of the last account is permitted after an explicit confirmation dialogue, with specified warning text that the action cannot be undone and all associated data will be deleted.
+
+**B-11 (Resolved):** NFR-009 and NFR-010 specified offline write queuing but were silent on duplicate prevention, replay ordering, per-write failure handling, and sync UI feedback. Resolution: added four new requirements NFR-013 (idempotency keys: UUID v4, Idempotency-Key header, HTTP 409 on duplicate within 24 h), NFR-014 (FIFO flush order), NFR-015 (per-write failure notification with discard/resubmit options), and NFR-016 (persistent sync indicator showing queued write count).
+
+**B-12 (Resolved):** Data export and account deletion were covered only in Section 9 (MT-007, MT-008) with no corresponding Functional Requirements in Section 4, leaving "FR-??" in the RTM. Resolution: added Section 4.9 with FR-087 (data export — JSON, all data, no date restriction, ≤60 s for 10,000 transactions) and FR-088 (account deletion — password confirmation, irreversibility warning, immediate session revocation, confirmation email within 5 min, data deletion within 30 days). RTM entry updated accordingly.
+
+**B-13 (Complexity note — deferred decision):** SUB-010 (annual subscriptions) adds payment-gateway complexity that may not be supportable at launch. INT-003 (marketing email domain separation) and INT-006 (marketing email unsubscribe) are only needed if marketing email is active at launch. All three retain their requirements but carry explicit launch-deferral notes; the team should confirm inclusion or deferral before the first production release.
+
+**B-14 (Resolved):** Section 16 header incorrectly stated "AC-001 through AC-040"; only AC-001 through AC-034 exist after the v1.1 additions. Header corrected.
+
+**B-15 (Resolved):** AC-016 referenced "FC-001, FC-078" — FC-078 does not exist (FC only extends to FC-012); the intended cross-reference was FR-078. Corrected to "FR-074, FR-078, FC-001".
+
+**B-16 (Resolved):** NFR-010 body contained the erroneous label "FR requirement: NFR-009". Corrected to "(see NFR-009)".
+
+---
+
+### v1.2 Consistency Audit Changes (2026-11-28)
+
+**B-17 (Resolved):** SUB-003 said the 6-month history restriction applied "via filter or export", directly contradicting FR-087 (all transactions, no date restriction), MT-007 (export unrestricted regardless of tier), and AC-031 (Free user export includes transactions older than 6 months). Resolution: SUB-003 rewritten to apply only to the transaction list filter (FR-040) and monthly summary navigation (FR-076), with an explicit exemption for the data export endpoint (FR-087).
+
+**B-18 (Resolved):** AC-028 tested top-5 category amounts against "the sum of all expense transactions", which includes Savings Contribution transactions. This contradicts FC-003 (Savings Contribution excluded from monthly totals) and FC-011 (category breakdown sum = displayed monthly total expenses). Resolution: AC-028 rewritten to compare against the displayed monthly total expenses, explicitly noting the Savings Contribution exclusion and requiring a Savings Contribution test transaction in the test scenario.
+
+**B-19 (Resolved):** AC-015 stated "Top-5 category percentages sum to 100% (or less if fewer than 5 categories have expenses)". This is incorrect when more than 5 categories have expenses — the top 5 would sum to less than 100% in that case too. Resolution: AC-015 rewritten to state that percentages represent each category's share of monthly total expenses; the top-5 sum to 100% only when there are 5 or fewer expense categories, and sum to less than 100% when there are more.
+
+**B-20 (Resolved):** FR-048 allowed a budget to be created for any expense system category, including "Savings Contribution". Because FC-006 and FC-010 point 3 exclude Savings Contribution transactions from budget progress calculations, such a budget would permanently display 0% progress regardless of how many contributions are made. Resolution: FR-048 updated to exclude the "Savings Contribution" category from the budget creation category selector, with the rationale stated in the requirement.
+
+**B-21 (Resolved):** NFR-009 said only that "write operations shall be queued" without specifying which reads are served offline or which writes are queued. NFR-010 clarified writes (transaction creation only) but was inconsistent with the implied broader scope of NFR-009. Resolution: NFR-009 rewritten with two explicit sub-parts: (a) offline reads supported (dashboard, transaction list, account balances, budget progress, goal progress from cache); (b) offline writes in v1.0 are transaction creation only. All other writes fail gracefully with a "No internet connection" message and are not queued. NFR-010 updated to reference "NFR-009 part b" for consistency.
+
+**B-22 (Resolved):** RTM listed "Fully covered by FR-001 to FR-086 and all non-FR sections" for the v1.0 MVP scope, omitting FR-087 and FR-088. The P0 acceptance criteria row listed "AC-001 to AC-030", omitting AC-031 to AC-034 added in v1.1. The NFR row omitted NFR-013–016 and AC-033. All three rows corrected.
+
+**B-23 (Resolved):** FR-026 was silent on what happens to Savings Contribution transactions when their linked account is deleted or reassigned. Because goal total_saved is authoritative from contribution records (FC-010 point 1), deleting those transactions does not corrupt goal balances — but this was not stated, leaving an apparent orphaned-data risk. Resolution: FR-026 updated to explicitly state that (a) both deletion and reassignment options apply uniformly to Savings Contribution transactions, (b) goal totals are unaffected because they are sourced from contribution records not transactions, and (c) on reassignment, the user is warned that the Savings Contribution transaction will reduce the destination account's balance.
+
+**B-24 (Resolved):** FR-030's confirmation dialogue text said "goal contributions associated with it", which is imprecise — goal contribution records belong to goals, not to accounts; only the auto-created Savings Contribution transactions belong to the account. The dialogue text also implied goal data would be deleted. Resolution: FR-030 confirmation text corrected to specifically name "Savings Contribution transactions" and explicitly state "Your savings goal totals will not change."
+
+---
+
+### v1.3 Targeted Consistency Corrections (2026-11-28)
+
+**B-25 (Resolved):** FC-011 stated "the sum of all displayed line items in the monthly category breakdown shall equal the displayed monthly total expenses." This is only true when ≤5 expense categories have transactions. When >5 categories exist, only the top-5 are displayed (FR-071) and their sum is a subtotal, not the full total. AC-028 (v1.2) repeated the same incorrect claim. Resolution: FC-011 rewritten to explicitly distinguish the two cases: when all categories are shown (≤5), the sum equals the total; when only the top-5 are shown (>5), the sum is a subtotal. AC-028 rewritten as a two-scenario test that correctly validates both cases and requires a Savings Contribution test transaction in both.
+
+**B-26 (Resolved):** FC-010 covered the initial creation of Savings Contribution transactions (points 1–2) and goal-level deletion (point 6), but was silent on what happens when an individual goal contribution is deleted and on whether auto-created transactions are directly editable or deletable from the transaction list. This created a potential for silent inconsistency: deleting a goal contribution while leaving the corresponding Savings Contribution transaction intact would cause the account balance to reflect a deduction that no longer has a goal counterpart, while editing the transaction directly would cause the account balance and goal balance to diverge. Resolution: added FC-010 point 7 (goal contribution deletion atomically removes the linked Savings Contribution transaction and recomputes the goal balance) and FC-010 point 8 (auto-created Savings Contribution transactions are not directly editable or deletable from the transaction UI; a protection message directs the user to the goal contribution). AC-034 extended with assertions (f) and (g) to verify these lifecycle rules.
+
+**B-27 (Resolved):** Section 2.3 (Operating Environment) stated "Requires internet connectivity for all write operations", which contradicts NFR-009 (transaction creation queued offline) and NFR-010–NFR-016 (the full offline write queue specification). Resolution: Section 2.3 connectivity bullet rewritten to correctly state that transaction creation is queued offline via NFR-009 while all other write operations require connectivity; the full list of offline-readable views is also stated.
+
+**B-28 (Resolved):** OQ-7 (SBP/SECP regulatory compliance) was listed in the OQ table as "Launch" but had no corresponding DEP or CON-010 reference, creating an inconsistency with OQ-6 which was explicitly backed by DEP-002 and CON-010. OQ-1 used the same unlabelled "Launch" value. OQ-8 had a workaround but that was not clearly distinguished from a hard blocker. The table provided no key to interpret "Launch" vs "Launch (hard blocker)" vs "Launch (or manual bridge)". Resolution: added DEP-005 (pre-launch written confirmation of SBP/SECP compliance for existing technical requirements); updated CON-010 to include OQ-7; added an explicit blocker key to the OQ table; updated OQ-1, OQ-7 "Blocks" values to use the key's terminology; OQ-6 and OQ-8 unchanged in substance.
+
+---
+
+### v1.4 Final Targeted Corrections (2026-11-28)
+
+**B-29 (Resolved):** FR-034 stated "the system shall allow a logged-in user to edit **any** existing transaction they own", and FR-035 stated the same for deletion. Neither requirement acknowledged the exception introduced in FC-010 point 8 (auto-created Savings Contribution transactions are not directly editable or deletable from the transaction list UI). This meant FR-034 and FR-035 directly contradicted FC-010 point 8, with no way for an implementer to know which rule takes precedence. Resolution: added an explicit **Exception** clause to FR-034 and FR-035 cross-referencing FC-010 point 2 (auto-creation) and FC-010 point 8 (protection). Added a parenthetical caveat to AC-006 directing the reader to AC-034 and FC-010 point 8 for the SC transaction exception.
+
+**B-30 (Resolved):** FR-026 addressed what happens to Savings Contribution transactions when their linked account is deleted or reassigned, but was silent on what happens to the **goal contribution record's account reference** in both cases. After account deletion: (a) option (a) — SC transaction deleted: the contribution record would still reference the deleted account, leaving an orphaned/misleading foreign key; (b) option (b) — SC transaction reassigned: the contribution record would still reference the old (now-deleted) account, while the transaction now lives on a different account. Resolution: FR-026 updated for both options: option (a) now requires the contribution record's account reference to be cleared atomically; option (b) now requires it to be updated to the new destination account. In both cases, neither the transaction nor the contribution record retains any reference to the deleted account.
+
+---
+
+*End of Daraayi SRS v1.4*
