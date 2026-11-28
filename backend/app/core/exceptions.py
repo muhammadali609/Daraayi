@@ -1,0 +1,69 @@
+from fastapi import HTTPException, status
+
+
+class DuplicateEmailError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "email_already_registered",
+                "message": "An account with this email already exists.",
+            },
+        )
+
+
+class InvalidCredentialsError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "invalid_credentials",
+                "message": "Invalid email or password.",
+            },
+        )
+
+
+class UnverifiedEmailError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "email_not_verified",
+                "message": "Please verify your email address before logging in.",
+            },
+        )
+
+
+class AccountLockedError(HTTPException):
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "account_locked",
+                "message": "Too many failed login attempts. Please try again later.",
+            },
+            headers={"Retry-After": str(retry_after_seconds)},
+        )
+
+
+class InvalidTokenError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "invalid_token",
+                "message": "Token is invalid or has expired.",
+            },
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+class InvalidVerificationTokenError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "invalid_verification_token",
+                "message": "Verification token is invalid or has expired.",
+            },
+        )
