@@ -67,3 +67,25 @@ class InvalidVerificationTokenError(HTTPException):
                 "message": "Verification token is invalid or has expired.",
             },
         )
+
+
+class FreeTierLimitError(HTTPException):
+    def __init__(self, resource: str = "resources") -> None:
+        super().__init__(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "free_tier_limit_exceeded",
+                "message": f"Free tier limit reached for {resource}. Please upgrade to Pro.",
+            },
+        )
+
+
+class AccountNotFoundError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "account_not_found",
+                "message": "Account not found.",
+            },
+        )
