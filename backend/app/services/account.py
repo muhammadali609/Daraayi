@@ -1,11 +1,12 @@
 import uuid
 from typing import Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AccountNotFoundError, FreeTierLimitError
 from app.models.account import Account
+from app.models.transaction import Transaction
 from app.models.user import User
 
 _FREE_TIER_ACCOUNT_LIMIT = 3
@@ -69,10 +70,41 @@ class AccountService:
 
     def delete_account(self, user_id: uuid.UUID, account_id: uuid.UUID) -> None:
         account = self.get_account(user_id, account_id)
+
+        # Cleanup orphaned transfer legs on other accounts before CASCADE deletes this account's legs.
+        pair_ids = list(
+            self.db.execute(
+                select(Transaction.transfer_pair_id).where(
+                    Transaction.account_id == account.id,
+                    Transaction.transfer_pair_id.is_not(None),
+                )
+            ).scalars()
+        )
+        if pair_ids:
+            self.db.execute(
+                delete(Transaction).where(
+                    Transaction.transfer_pair_id.in_(pair_ids),
+                    Transaction.account_id != account.id,
+                )
+            )
+
         self.db.delete(account)
         self.db.commit()
 
     def compute_balance(self, account: Account) -> int:
-        # FC-002: opening_balance + sum(income) - sum(expense)
-        # Transactions not yet implemented; balance equals opening_balance_paisa.
-        return account.opening_balance_paisa
+        # FC-002: opening_balance_paisa + Σ(income) − Σ(expense), all transactions, no date limit.
+        income = self.db.execute(
+            select(func.coalesce(func.sum(Transaction.amount_paisa), 0)).where(
+                Transaction.account_id == account.id,
+                Transaction.type == "income",
+            )
+        ).scalar_one()
+
+        expense = self.db.execute(
+            select(func.coalesce(func.sum(Transaction.amount_paisa), 0)).where(
+                Transaction.account_id == account.id,
+                Transaction.type == "expense",
+            )
+        ).scalar_one()
+
+        return account.opening_balance_paisa + income - expense

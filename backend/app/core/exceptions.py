@@ -89,3 +89,69 @@ class AccountNotFoundError(HTTPException):
                 "message": "Account not found.",
             },
         )
+
+
+class TransactionNotFoundError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "transaction_not_found",
+                "message": "Transaction not found.",
+            },
+        )
+
+
+class CategoryNotFoundError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "category_not_found",
+                "message": "Category not found.",
+            },
+        )
+
+
+class CategoryTypeMismatchError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "category_type_mismatch",
+                "message": "Category type must match transaction type.",
+            },
+        )
+
+
+class DuplicateIdempotencyKeyError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "duplicate_request",
+                "message": "A transaction with this idempotency key already exists.",
+            },
+        )
+
+
+class TransferEditNotAllowedError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "transfer_edit_not_allowed",
+                "message": "Transfer amount, date, and account cannot be edited directly. Delete and recreate the transfer.",
+            },
+        )
+
+
+class SameAccountTransferError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "same_account_transfer",
+                "message": "Source and destination accounts must be different.",
+            },
+        )

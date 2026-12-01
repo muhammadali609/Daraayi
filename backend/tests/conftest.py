@@ -35,11 +35,46 @@ def _enable_sqlite_fk(dbapi_conn, _record):
 _TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_TEST_ENGINE)
 
 
+def _seed_categories(session: Session) -> None:
+    from app.models.category import (
+        EXPENSE_CATEGORIES,
+        INCOME_CATEGORIES,
+        TRANSFER_EXPENSE_CATEGORY,
+        TRANSFER_INCOME_CATEGORY,
+        Category,
+    )
+    import uuid as _uuid
+
+    _transfer_names = {TRANSFER_EXPENSE_CATEGORY, TRANSFER_INCOME_CATEGORY}
+    for name in EXPENSE_CATEGORIES + [TRANSFER_EXPENSE_CATEGORY]:
+        session.add(
+            Category(
+                id=_uuid.uuid4(),
+                name=name,
+                type="expense",
+                is_system=True,
+                is_transfer_category=(name in _transfer_names),
+            )
+        )
+    for name in INCOME_CATEGORIES + [TRANSFER_INCOME_CATEGORY]:
+        session.add(
+            Category(
+                id=_uuid.uuid4(),
+                name=name,
+                type="income",
+                is_system=True,
+                is_transfer_category=(name in _transfer_names),
+            )
+        )
+    session.commit()
+
+
 @pytest.fixture(scope="function")
 def db_session() -> Generator[Session, None, None]:
     Base.metadata.drop_all(bind=_TEST_ENGINE)
     Base.metadata.create_all(bind=_TEST_ENGINE)
     session = _TestingSessionLocal()
+    _seed_categories(session)
     try:
         yield session
     finally:

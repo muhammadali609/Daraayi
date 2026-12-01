@@ -10,6 +10,7 @@ from app.database import get_db
 from app.models.user import User
 from app.services.account import AccountService
 from app.services.auth import AuthService
+from app.services.transaction import TransactionService
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -20,6 +21,10 @@ def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
 
 def get_account_service(db: Session = Depends(get_db)) -> AccountService:
     return AccountService(db)
+
+
+def get_transaction_service(db: Session = Depends(get_db)) -> TransactionService:
+    return TransactionService(db)
 
 
 def get_current_user(
