@@ -155,3 +155,49 @@ class SameAccountTransferError(HTTPException):
                 "message": "Source and destination accounts must be different.",
             },
         )
+
+
+class BudgetNotFoundError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "budget_not_found", "message": "Budget not found."},
+        )
+
+
+class DuplicateBudgetError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "duplicate_budget",
+                "message": "A budget for this category and month already exists.",
+            },
+        )
+
+
+class BudgetCategoryError(HTTPException):
+    def __init__(self, message: str = "Invalid category for budget.") -> None:
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "invalid_budget_category", "message": message},
+        )
+
+
+class BudgetEditNotAllowedError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "budget_edit_not_allowed",
+                "message": "Past month budgets cannot be edited.",
+            },
+        )
+
+
+class NotificationNotFoundError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "notification_not_found", "message": "Notification not found."},
+        )

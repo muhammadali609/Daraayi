@@ -4,7 +4,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query, status
 
-from app.api.deps import get_current_user, get_transaction_service
+from app.api.deps import get_budget_service, get_current_user, get_transaction_service
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -16,6 +16,7 @@ from app.schemas.transaction import (
     TransactionUpdateRequest,
     TransferCreateRequest,
 )
+from app.services.budget import BudgetService
 from app.services.transaction import TransactionService
 
 router = APIRouter()
@@ -48,6 +49,7 @@ def create_transaction(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     current_user: User = Depends(get_current_user),
     tx_service: TransactionService = Depends(get_transaction_service),
+    budget_service: BudgetService = Depends(get_budget_service),
 ) -> TransactionResponse:
     txn = tx_service.create_transaction(
         user=current_user,
@@ -60,6 +62,8 @@ def create_transaction(
         notes=payload.notes,
         idempotency_key=idempotency_key,
     )
+    if txn.type == "expense" and not txn.is_transfer:
+        budget_service.evaluate_alerts(current_user, txn.category_id, txn.date.year, txn.date.month)
     return _tx_to_response(txn, _resolve_category(txn, tx_service))
 
 
@@ -138,11 +142,24 @@ def update_transaction(
     payload: TransactionUpdateRequest,
     current_user: User = Depends(get_current_user),
     tx_service: TransactionService = Depends(get_transaction_service),
+    budget_service: BudgetService = Depends(get_budget_service),
 ) -> TransactionResponse:
+    # Capture pre-update state for alert evaluation
+    old_txn = tx_service.get_transaction(current_user.id, transaction_id)
+    old_category_id = old_txn.category_id
+    old_year, old_month = old_txn.date.year, old_txn.date.month
+
     update_data = payload.model_dump(exclude_unset=True)
     if "type" in update_data:
         update_data["type"] = update_data["type"].value
     txn = tx_service.update_transaction(current_user.id, transaction_id, **update_data)
+
+    if txn.type == "expense" and not txn.is_transfer:
+        budget_service.evaluate_alerts(current_user, txn.category_id, txn.date.year, txn.date.month)
+    if old_category_id != txn.category_id or old_year != txn.date.year or old_month != txn.date.month:
+        if old_txn.type == "expense" and not old_txn.is_transfer:
+            budget_service.evaluate_alerts(current_user, old_category_id, old_year, old_month)
+
     return _tx_to_response(txn, _resolve_category(txn, tx_service))
 
 
@@ -151,5 +168,12 @@ def delete_transaction(
     transaction_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     tx_service: TransactionService = Depends(get_transaction_service),
+    budget_service: BudgetService = Depends(get_budget_service),
 ) -> None:
+    txn = tx_service.get_transaction(current_user.id, transaction_id)
+    category_id = txn.category_id
+    year, month = txn.date.year, txn.date.month
+    was_expense_non_transfer = txn.type == "expense" and not txn.is_transfer
     tx_service.delete_transaction(current_user.id, transaction_id)
+    if was_expense_non_transfer:
+        budget_service.evaluate_alerts(current_user, category_id, year, month)
