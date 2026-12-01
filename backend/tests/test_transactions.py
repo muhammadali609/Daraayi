@@ -99,7 +99,8 @@ class TestListCategories:
         names = {c["name"] for c in resp.json()}
         assert "Food & Groceries" in names
         assert "Salary" in names
-        assert "Savings Contribution" in names
+        # "Savings Contribution" is a system-only category hidden from this listing
+        assert "Savings Contribution" not in names
 
     def test_requires_auth(self, client):
         resp = client.get("/api/v1/transactions/categories")

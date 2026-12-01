@@ -11,6 +11,8 @@ from app.models.user import User
 from app.services.account import AccountService
 from app.services.auth import AuthService
 from app.services.budget import BudgetService
+from app.services.dashboard import DashboardService
+from app.services.goal import GoalService
 from app.services.transaction import TransactionService
 
 _bearer = HTTPBearer(auto_error=False)
@@ -30,6 +32,14 @@ def get_transaction_service(db: Session = Depends(get_db)) -> TransactionService
 
 def get_budget_service(db: Session = Depends(get_db)) -> BudgetService:
     return BudgetService(db)
+
+
+def get_dashboard_service(db: Session = Depends(get_db)) -> DashboardService:
+    return DashboardService(db)
+
+
+def get_goal_service(db: Session = Depends(get_db)) -> GoalService:
+    return GoalService(db)
 
 
 def get_current_user(

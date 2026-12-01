@@ -78,6 +78,7 @@ def db_session() -> Generator[Session, None, None]:
     try:
         yield session
     finally:
+        session.rollback()
         session.close()
 
 

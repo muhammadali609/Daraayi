@@ -12,6 +12,7 @@ from app.core.exceptions import (
     CategoryNotFoundError,
     CategoryTypeMismatchError,
     DuplicateIdempotencyKeyError,
+    GoalSCTransactionProtectedError,
     SameAccountTransferError,
     TransactionNotFoundError,
     TransferEditNotAllowedError,
@@ -87,6 +88,15 @@ class TransactionService:
             raise TransactionNotFoundError()
         return txn
 
+    def _check_sc_protection(self, tx_id: uuid.UUID) -> None:
+        """FC-010 point 8: raise if this transaction was auto-created for a goal contribution."""
+        from app.models.goal_contribution import GoalContribution
+        result = self.db.execute(
+            select(GoalContribution.id).where(GoalContribution.transaction_id == tx_id)
+        ).scalar_one_or_none()
+        if result is not None:
+            raise GoalSCTransactionProtectedError()
+
     def _check_idempotency(
         self, user_id: uuid.UUID, idempotency_key: str
     ) -> None:
@@ -121,10 +131,14 @@ class TransactionService:
     # ------------------------------------------------------------------
 
     def list_categories(self) -> list[Category]:
+        from app.services.goal import _SC_CATEGORY_NAME
         return list(
             self.db.execute(
                 select(Category)
-                .where(Category.is_transfer_category == False)  # noqa: E712
+                .where(
+                    Category.is_transfer_category == False,  # noqa: E712
+                    Category.name != _SC_CATEGORY_NAME,
+                )
                 .order_by(Category.type.asc(), Category.name.asc())
             ).scalars()
         )
@@ -266,6 +280,9 @@ class TransactionService:
     ) -> Transaction:
         txn = self._get_transaction_for_user(user_id, tx_id)
 
+        # FC-010 point 8: auto-created SC transactions cannot be directly edited.
+        self._check_sc_protection(txn.id)
+
         # Transfer legs: only description and notes may be edited.
         if txn.is_transfer:
             restricted = {"amount_paisa", "date", "account_id", "category_id", "type"}
@@ -293,6 +310,9 @@ class TransactionService:
 
     def delete_transaction(self, user_id: uuid.UUID, tx_id: uuid.UUID) -> None:
         txn = self._get_transaction_for_user(user_id, tx_id)
+
+        # FC-010 point 8: auto-created SC transactions cannot be directly deleted.
+        self._check_sc_protection(txn.id)
 
         if txn.is_transfer and txn.transfer_pair_id is not None:
             # Delete both legs atomically.

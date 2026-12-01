@@ -201,3 +201,33 @@ class NotificationNotFoundError(HTTPException):
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "notification_not_found", "message": "Notification not found."},
         )
+
+
+class GoalNotFoundError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "goal_not_found", "message": "Savings goal not found."},
+        )
+
+
+class ContributionNotFoundError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "contribution_not_found", "message": "Goal contribution not found."},
+        )
+
+
+class GoalSCTransactionProtectedError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "sc_transaction_protected",
+                "message": (
+                    "This transaction was created automatically for a savings goal contribution. "
+                    "To modify it, edit or delete the goal contribution from your savings goals."
+                ),
+            },
+        )

@@ -1,11 +1,12 @@
 import uuid
 from typing import Optional
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update as sa_update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AccountNotFoundError, FreeTierLimitError
 from app.models.account import Account
+from app.models.goal_contribution import GoalContribution
 from app.models.transaction import Transaction
 from app.models.user import User
 
@@ -70,6 +71,28 @@ class AccountService:
 
     def delete_account(self, user_id: uuid.UUID, account_id: uuid.UUID) -> None:
         account = self.get_account(user_id, account_id)
+
+        # FR-026 / FC-010: Before cascade-deleting this account's transactions, clear
+        # any goal contribution references that point to those transactions or this account.
+        # This prevents FK violations and ensures no contribution retains a stale reference.
+        tx_ids = list(
+            self.db.execute(
+                select(Transaction.id).where(Transaction.account_id == account.id)
+            ).scalars()
+        )
+        if tx_ids:
+            self.db.execute(
+                sa_update(GoalContribution)
+                .where(GoalContribution.transaction_id.in_(tx_ids))
+                .values(transaction_id=None, account_id=None)
+            )
+        # Clear account_id on contributions not caught by the transaction_id sweep
+        # (i.e. contributions where account was linked but no auto-SC transaction existed).
+        self.db.execute(
+            sa_update(GoalContribution)
+            .where(GoalContribution.account_id == account.id)
+            .values(account_id=None)
+        )
 
         # Cleanup orphaned transfer legs on other accounts before CASCADE deletes this account's legs.
         pair_ids = list(

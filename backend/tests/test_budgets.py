@@ -178,9 +178,15 @@ class TestCreateBudget:
         assert resp.status_code == 422
         assert resp.json()["detail"]["code"] == "invalid_budget_category"
 
-    def test_savings_contribution_rejected(self, client: TestClient, auth_headers: dict):
-        cat_id = _get_expense_category(client, auth_headers, "Savings Contribution")
-        resp = _create_budget(client, auth_headers, cat_id, _YEAR, _MONTH, 10_000)
+    def test_savings_contribution_rejected(
+        self, client: TestClient, auth_headers: dict, db_session: Session
+    ):
+        from app.models.category import Category
+        sc_cat = db_session.query(Category).filter(
+            Category.name == "Savings Contribution"
+        ).first()
+        assert sc_cat is not None, "Savings Contribution category missing from DB"
+        resp = _create_budget(client, auth_headers, str(sc_cat.id), _YEAR, _MONTH, 10_000)
         assert resp.status_code == 422
         assert resp.json()["detail"]["code"] == "invalid_budget_category"
 
