@@ -1230,3 +1230,148 @@ class TestAccountDeletion:
         # Destination leg on second_account should also be gone
         resp = client.get("/api/v1/transactions", headers=auth_headers)
         assert resp.json()["total_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Task 2 regression — SUB-003 free-tier 6-month history limit
+# ---------------------------------------------------------------------------
+
+
+class TestFreeTierHistoryLimit:
+    """SUB-003: explicit from_date before the 6-month cutoff must return HTTP 403."""
+
+    def test_explicit_old_from_date_returns_403(
+        self, client: TestClient, auth_headers: dict
+    ) -> None:
+        resp = client.get(
+            "/api/v1/transactions",
+            headers=auth_headers,
+            params={"from_date": "2020-01-01"},
+        )
+        assert resp.status_code == 403
+        assert resp.json()["detail"]["code"] == "free_tier_history_limit"
+
+    def test_no_from_date_does_not_403(
+        self, client: TestClient, auth_headers: dict
+    ) -> None:
+        resp = client.get("/api/v1/transactions", headers=auth_headers)
+        assert resp.status_code == 200
+
+    def test_recent_from_date_does_not_403(
+        self, client: TestClient, auth_headers: dict
+    ) -> None:
+        recent = (date.today() - timedelta(days=30)).isoformat()
+        resp = client.get(
+            "/api/v1/transactions",
+            headers=auth_headers,
+            params={"from_date": recent},
+        )
+        assert resp.status_code == 200
+
+    def test_pro_tier_old_from_date_does_not_403(
+        self, client: TestClient, db_session: Session, auth_headers: dict
+    ) -> None:
+        user = db_session.query(User).filter(User.email == "user@example.com").first()
+        user.tier = "pro"
+        db_session.commit()
+        resp = client.get(
+            "/api/v1/transactions",
+            headers=auth_headers,
+            params={"from_date": "2020-01-01"},
+        )
+        assert resp.status_code == 200
+
+    def test_cutoff_boundary_from_date_does_not_403(
+        self, client: TestClient, auth_headers: dict
+    ) -> None:
+        """from_date exactly at the 6-month cutoff boundary is allowed."""
+        today = date.today()
+        cutoff_month = today.month - 6
+        cutoff_year = today.year
+        while cutoff_month <= 0:
+            cutoff_month += 12
+            cutoff_year -= 1
+        boundary = date(cutoff_year, cutoff_month, 1).isoformat()
+        resp = client.get(
+            "/api/v1/transactions",
+            headers=auth_headers,
+            params={"from_date": boundary},
+        )
+        assert resp.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Task 3 regression — SC_CATEGORY_NAME constant and category isolation
+# ---------------------------------------------------------------------------
+
+
+class TestSCCategoryIsolation:
+    """Verify SC category remains hidden from user-facing listing and excluded from expenses/budgets."""
+
+    def test_sc_category_absent_from_public_listing(
+        self, client: TestClient, auth_headers: dict
+    ) -> None:
+        from app.models.category import SC_CATEGORY_NAME
+        resp = client.get("/api/v1/transactions/categories", headers=auth_headers)
+        assert resp.status_code == 200
+        names = [c["name"] for c in resp.json()]
+        assert SC_CATEGORY_NAME not in names
+
+    def test_sc_category_name_constant_matches_seeded_category(
+        self, db_session: Session
+    ) -> None:
+        from app.models.category import SC_CATEGORY_NAME, Category
+        cat = db_session.query(Category).filter(Category.name == SC_CATEGORY_NAME).first()
+        assert cat is not None, "SC category missing from seeded DB"
+        assert cat.type == "expense"
+        assert not cat.is_transfer_category
+
+    def test_sc_category_rejected_for_budget(
+        self, client: TestClient, auth_headers: dict, db_session: Session
+    ) -> None:
+        from app.models.category import SC_CATEGORY_NAME, Category
+        sc_cat = db_session.query(Category).filter(Category.name == SC_CATEGORY_NAME).first()
+        resp = client.post(
+            "/api/v1/budgets",
+            json={
+                "category_id": str(sc_cat.id),
+                "period_year": date.today().year,
+                "period_month": date.today().month,
+                "limit_paisa": 10_000,
+            },
+            headers=auth_headers,
+        )
+        assert resp.status_code == 422
+        assert resp.json()["detail"]["code"] == "invalid_budget_category"
+
+    def test_sc_transaction_excluded_from_expense_total(
+        self, client: TestClient, auth_headers: dict, db_session: Session
+    ) -> None:
+        """An SC transaction must not inflate monthly expense totals (FC-003)."""
+        acc_resp = client.post(
+            "/api/v1/accounts",
+            json={"name": "Wallet", "type": "cash"},
+            headers=auth_headers,
+        )
+        acc_id = acc_resp.json()["id"]
+
+        goal_resp = client.post(
+            "/api/v1/goals",
+            json={"name": "Savings", "target_amount_paisa": 100_000},
+            headers=auth_headers,
+        )
+        goal_id = goal_resp.json()["id"]
+
+        client.post(
+            f"/api/v1/goals/{goal_id}/contributions",
+            json={"amount_paisa": 5_000, "date": str(date.today()), "account_id": acc_id},
+            headers=auth_headers,
+        )
+
+        today = date.today()
+        summary_resp = client.get(
+            f"/api/v1/reports/monthly-summary?year={today.year}&month={today.month}",
+            headers=auth_headers,
+        )
+        assert summary_resp.status_code == 200
+        assert summary_resp.json()["total_expenses_paisa"] == 0

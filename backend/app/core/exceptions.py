@@ -80,6 +80,20 @@ class FreeTierLimitError(HTTPException):
         )
 
 
+class FreeTierHistoryLimitError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "free_tier_history_limit",
+                "message": (
+                    "Free tier accounts can only view the last 6 months of transaction history. "
+                    "Please upgrade to Pro for full history access."
+                ),
+            },
+        )
+
+
 class AccountNotFoundError(HTTPException):
     def __init__(self) -> None:
         super().__init__(

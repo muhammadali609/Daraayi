@@ -12,6 +12,7 @@ from app.core.exceptions import (
     CategoryNotFoundError,
     CategoryTypeMismatchError,
     DuplicateIdempotencyKeyError,
+    FreeTierHistoryLimitError,
     GoalSCTransactionProtectedError,
     SameAccountTransferError,
     TransactionNotFoundError,
@@ -19,6 +20,7 @@ from app.core.exceptions import (
 )
 from app.models.account import Account
 from app.models.category import (
+    SC_CATEGORY_NAME as _SC_CATEGORY_NAME,
     TRANSFER_EXPENSE_CATEGORY,
     TRANSFER_INCOME_CATEGORY,
     Category,
@@ -131,7 +133,6 @@ class TransactionService:
     # ------------------------------------------------------------------
 
     def list_categories(self) -> list[Category]:
-        from app.services.goal import _SC_CATEGORY_NAME
         return list(
             self.db.execute(
                 select(Category)
@@ -199,17 +200,20 @@ class TransactionService:
     ) -> tuple[list[Transaction], Optional[str], int]:
         base_q = select(Transaction).where(Transaction.user_id == user.id)
 
-        # FR-040: free tier — restrict to last 6 calendar months
+        # FR-040 / SUB-003: free tier — restrict to last 6 calendar months.
         if user.tier == "free":
             today = date.today()
-            # 6 months back: subtract 6 months (approximate)
             cutoff_month = today.month - _FREE_TIER_HISTORY_MONTHS
             cutoff_year = today.year
             while cutoff_month <= 0:
                 cutoff_month += 12
                 cutoff_year -= 1
             free_cutoff = date(cutoff_year, cutoff_month, 1)
-            if from_date is None or from_date < free_cutoff:
+            # SUB-003: explicit from_date before the cutoff → HTTP 403.
+            if from_date is not None and from_date < free_cutoff:
+                raise FreeTierHistoryLimitError()
+            # No explicit from_date → silently apply the cutoff.
+            if from_date is None:
                 from_date = free_cutoff
 
         if account_ids:

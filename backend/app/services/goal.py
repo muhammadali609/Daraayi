@@ -16,7 +16,7 @@ from app.core.exceptions import (
     GoalNotFoundError,
 )
 from app.models.account import Account
-from app.models.category import Category
+from app.models.category import SC_CATEGORY_NAME as _SC_CATEGORY_NAME, Category
 from app.models.goal_contribution import GoalContribution
 from app.models.savings_goal import SavingsGoal
 from app.models.transaction import Transaction
@@ -24,7 +24,6 @@ from app.models.user import User
 from app.schemas.goal import ContributionResponse, GoalResponse
 
 _FREE_TIER_GOAL_LIMIT = 1
-_SC_CATEGORY_NAME = "Savings Contribution"
 _MIN_DATE = date(2000, 1, 1)
 _MAX_AMOUNT_PAISA = 1_000_000_000
 

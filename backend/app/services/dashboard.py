@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import FreeTierLimitError
 from app.models.account import Account
 from app.models.budget_alert import BudgetAlert
-from app.models.category import Category
+from app.models.category import SC_CATEGORY_NAME as _SC_CATEGORY_NAME, Category
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.dashboard import (
@@ -63,7 +63,7 @@ class DashboardService:
     def _get_sc_cat_id(self) -> uuid.UUID:
         if self._sc_cat_id is None:
             self._sc_cat_id = self.db.execute(
-                select(Category.id).where(Category.name == "Savings Contribution")
+                select(Category.id).where(Category.name == _SC_CATEGORY_NAME)
             ).scalar_one()
         return self._sc_cat_id
 

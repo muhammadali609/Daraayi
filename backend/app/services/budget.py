@@ -18,14 +18,13 @@ from app.core.exceptions import (
 )
 from app.models.budget import Budget
 from app.models.budget_alert import BudgetAlert
-from app.models.category import Category
+from app.models.category import SC_CATEGORY_NAME as _SAVINGS_CONTRIBUTION, Category
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.budget import BudgetAlertResponse, BudgetResponse
 from app.schemas.transaction import CategoryResponse
 
 _FREE_TIER_BUDGET_LIMIT = 3
-_SAVINGS_CONTRIBUTION = "Savings Contribution"
 
 
 def _last_day(year: int, month: int) -> date:

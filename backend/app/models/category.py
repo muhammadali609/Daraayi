@@ -41,6 +41,9 @@ INCOME_CATEGORIES = [
     "Other Income",
 ]
 
+# System-reserved category for auto-created savings-contribution transactions (FC-010).
+SC_CATEGORY_NAME = "Savings Contribution"
+
 # Internal categories used for transfers; hidden from the public category list.
 TRANSFER_EXPENSE_CATEGORY = "Transfer Out"
 TRANSFER_INCOME_CATEGORY = "Transfer In"
