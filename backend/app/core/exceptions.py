@@ -245,3 +245,25 @@ class GoalSCTransactionProtectedError(HTTPException):
                 ),
             },
         )
+
+
+class IncorrectCurrentPasswordError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "incorrect_current_password",
+                "message": "Current password is incorrect.",
+            },
+        )
+
+
+class InvalidResetTokenError(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "invalid_reset_token",
+                "message": "Password reset token is invalid or has expired.",
+            },
+        )

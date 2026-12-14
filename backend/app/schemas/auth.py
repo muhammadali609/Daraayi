@@ -1,11 +1,27 @@
 import string
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 _SPECIAL_CHARS = set(string.punctuation)
+
+
+def _validate_password_strength(v: str) -> str:
+    """Shared FR-004 / FR-005 password strength checker."""
+    if len(v) < 10:
+        raise ValueError("Must be at least 10 characters")
+    if not any(c.isupper() for c in v):
+        raise ValueError("Must contain at least one uppercase letter")
+    if not any(c.islower() for c in v):
+        raise ValueError("Must contain at least one lowercase letter")
+    if not any(c.isdigit() for c in v):
+        raise ValueError("Must contain at least one digit")
+    if not any(c in _SPECIAL_CHARS for c in v):
+        raise ValueError("Must contain at least one special character (!@#$ etc.)")
+    return v
 
 
 class RegisterRequest(BaseModel):
@@ -15,17 +31,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password(cls, v: str) -> str:
-        if len(v) < 10:
-            raise ValueError("Must be at least 10 characters")
-        if not any(c.isupper() for c in v):
-            raise ValueError("Must contain at least one uppercase letter")
-        if not any(c.islower() for c in v):
-            raise ValueError("Must contain at least one lowercase letter")
-        if not any(c.isdigit() for c in v):
-            raise ValueError("Must contain at least one digit")
-        if not any(c in _SPECIAL_CHARS for c in v):
-            raise ValueError("Must contain at least one special character (!@#$ etc.)")
-        return v
+        return _validate_password_strength(v)
 
 
 class RegisterResponse(BaseModel):
@@ -61,3 +67,56 @@ class UserResponse(BaseModel):
     currency_preference: str
     timezone: str
     created_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# FR-018 / FR-020 / FR-021 — Profile management
+# ---------------------------------------------------------------------------
+
+class UpdateProfileRequest(BaseModel):
+    display_name: Optional[str] = Field(None, min_length=1, max_length=100)
+    currency_preference: Optional[Literal["Rs", "PKR"]] = None
+    timezone: Optional[str] = None
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, KeyError):
+            raise ValueError(f"Invalid IANA timezone identifier: {v!r}")
+        return v
+
+
+# ---------------------------------------------------------------------------
+# FR-019 — Password change (authenticated user)
+# ---------------------------------------------------------------------------
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, v: str) -> str:
+        return _validate_password_strength(v)
+
+
+# ---------------------------------------------------------------------------
+# FR-015 / FR-016 / FR-017 — Password reset (unauthenticated flow)
+# ---------------------------------------------------------------------------
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, v: str) -> str:
+        return _validate_password_strength(v)

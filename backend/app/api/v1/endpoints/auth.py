@@ -6,10 +6,14 @@ from app.api.deps import get_auth_service, get_current_user
 from app.config import get_settings
 from app.models.user import User
 from app.schemas.auth import (
+    ChangePasswordRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     RegisterRequest,
     RegisterResponse,
+    ResetPasswordRequest,
     TokenResponse,
+    UpdateProfileRequest,
     UserResponse,
     VerifyEmailRequest,
 )
@@ -116,3 +120,70 @@ def logout(
 @router.get("/me", response_model=UserResponse)
 def get_me(current_user: User = Depends(get_current_user)) -> User:
     return current_user
+
+
+# ---------------------------------------------------------------------------
+# FR-018 / FR-020 / FR-021 — Profile management
+# ---------------------------------------------------------------------------
+
+@router.patch("/me", response_model=UserResponse)
+def update_me(
+    payload: UpdateProfileRequest,
+    current_user: User = Depends(get_current_user),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> User:
+    updates = {field: getattr(payload, field) for field in payload.model_fields_set}
+    return auth_service.update_profile(current_user, updates)
+
+
+# ---------------------------------------------------------------------------
+# FR-019 — Authenticated password change
+# ---------------------------------------------------------------------------
+
+@router.post("/me/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> dict:
+    auth_service.change_password(current_user, payload.current_password, payload.new_password)
+    return {"message": "Password updated successfully."}
+
+
+# ---------------------------------------------------------------------------
+# FR-015 / FR-016 / FR-017 — Password reset (unauthenticated)
+# ---------------------------------------------------------------------------
+
+@router.post("/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    auth_service: AuthService = Depends(get_auth_service),
+) -> dict:
+    raw_token = auth_service.forgot_password(str(payload.email))
+
+    if raw_token is not None:
+        settings = get_settings()
+        if settings.EMAIL_ENABLED:
+            # Production integration point (SRS INT-001, FR-015):
+            # Send an email to the user containing a reset link such as:
+            #   {settings.FRONTEND_URL}/reset-password?token={raw_token}
+            # Replace this block with an actual email-provider call before deployment.
+            pass
+        else:
+            # Development-only behaviour: log the token so manual testing is possible.
+            # PRODUCTION REQUIREMENT: This must be replaced with a real email delivery
+            # call (see EMAIL_ENABLED setting and SRS INT-001) before going live.
+            # Tokens logged here are never sent to any real user.
+            logger.info("Password reset token for %s: %s", str(payload.email).lower(), raw_token)
+
+    # FR-015: return the same message whether the email is registered or not.
+    return {"message": "If this email is registered, a password reset link has been sent."}
+
+
+@router.post("/reset-password")
+def reset_password(
+    payload: ResetPasswordRequest,
+    auth_service: AuthService = Depends(get_auth_service),
+) -> dict:
+    auth_service.reset_password(payload.token, payload.new_password)
+    return {"message": "Password reset successful. Please log in with your new password."}

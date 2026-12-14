@@ -3,14 +3,16 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.core.exceptions import (
     AccountLockedError,
     DuplicateEmailError,
+    IncorrectCurrentPasswordError,
     InvalidCredentialsError,
+    InvalidResetTokenError,
     InvalidTokenError,
     InvalidVerificationTokenError,
     UnverifiedEmailError,
@@ -24,6 +26,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models.login_attempt import LoginAttempt
+from app.models.password_reset_token import PasswordResetToken
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 
@@ -166,6 +169,100 @@ class AuthService:
         except ValueError:
             return None
         return self.db.get(User, uid)
+
+    # ------------------------------------------------------------------
+    # FR-018 / FR-020 / FR-021 — Profile management
+    # ------------------------------------------------------------------
+
+    def update_profile(self, user: User, updates: dict) -> User:
+        """Apply a partial profile update. Only keys present in `updates` are changed."""
+        allowed = {"display_name", "currency_preference", "timezone"}
+        for field, value in updates.items():
+            if field in allowed:
+                setattr(user, field, value)
+        self.db.commit()
+        self.db.refresh(user)
+        return user
+
+    # ------------------------------------------------------------------
+    # FR-019 — Authenticated password change
+    # ------------------------------------------------------------------
+
+    def change_password(self, user: User, current_password: str, new_password: str) -> None:
+        """Verify current password, then update to new password."""
+        if not verify_password(current_password, user.password_hash):
+            raise IncorrectCurrentPasswordError()
+        user.password_hash = hash_password(new_password)
+        self.db.commit()
+
+    # ------------------------------------------------------------------
+    # FR-015 / FR-016 / FR-017 — Password reset
+    # ------------------------------------------------------------------
+
+    def forgot_password(self, email: str) -> Optional[str]:
+        """
+        Create a 1-hour password reset token for the given email (if registered).
+        Returns the raw token when the email is found, None otherwise.
+        The caller must return an identical response in both cases (FR-015).
+        Any previous reset tokens for the same user are invalidated (one-at-a-time policy).
+        """
+        email = email.lower()
+        user = self.db.execute(
+            select(User).where(User.email == email)
+        ).scalar_one_or_none()
+
+        if not user:
+            return None
+
+        # Invalidate previous pending reset tokens for this user (security best practice).
+        self.db.execute(
+            delete(PasswordResetToken).where(PasswordResetToken.user_id == user.id)
+        )
+
+        raw_token, token_hash = generate_opaque_token()
+        self.db.add(PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=_utcnow() + timedelta(hours=1),
+        ))
+        self.db.commit()
+        return raw_token
+
+    def reset_password(self, token: str, new_password: str) -> None:
+        """
+        Validate the reset token, update the password, and invalidate all sessions (FR-017).
+        Raises InvalidResetTokenError for invalid, expired, or already-used tokens.
+        """
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+
+        reset_record = self.db.execute(
+            select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+        ).scalar_one_or_none()
+
+        if not reset_record:
+            raise InvalidResetTokenError()
+
+        if reset_record.expires_at < _utcnow():
+            self.db.delete(reset_record)
+            self.db.commit()
+            raise InvalidResetTokenError()
+
+        user = self.db.get(User, reset_record.user_id)
+        if not user:
+            self.db.delete(reset_record)
+            self.db.commit()
+            raise InvalidResetTokenError()
+
+        user.password_hash = hash_password(new_password)
+
+        # FR-017: force re-login on all devices by deleting every refresh token.
+        self.db.execute(
+            delete(RefreshToken).where(RefreshToken.user_id == user.id)
+        )
+
+        # Single-use: delete the reset token now that it has been consumed (FR-016).
+        self.db.delete(reset_record)
+        self.db.commit()
 
     # ------------------------------------------------------------------
     # Private helpers
