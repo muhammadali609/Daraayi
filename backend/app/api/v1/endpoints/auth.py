@@ -1,12 +1,15 @@
 import logging
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 
-from app.api.deps import get_auth_service, get_current_user
+from app.api.deps import get_auth_service, get_current_user, get_export_service
 from app.config import get_settings
 from app.models.user import User
 from app.schemas.auth import (
     ChangePasswordRequest,
+    DeleteAccountRequest,
     ForgotPasswordRequest,
     LoginRequest,
     RegisterRequest,
@@ -18,6 +21,7 @@ from app.schemas.auth import (
     VerifyEmailRequest,
 )
 from app.services.auth import AuthService
+from app.services.export import ExportService
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -187,3 +191,64 @@ def reset_password(
 ) -> dict:
     auth_service.reset_password(payload.token, payload.new_password)
     return {"message": "Password reset successful. Please log in with your new password."}
+
+
+# ---------------------------------------------------------------------------
+# FR-087 — Data export
+# ---------------------------------------------------------------------------
+
+@router.get("/me/export")
+def export_me(
+    current_user: User = Depends(get_current_user),
+    export_service: ExportService = Depends(get_export_service),
+) -> JSONResponse:
+    """
+    Export all user-owned data as a downloadable JSON file (FR-087).
+    No subscription-based date restrictions apply (SUB-003 exemption).
+    """
+    today = date.today().isoformat()
+    data = export_service.export_user_data(current_user)
+    return JSONResponse(
+        content=data,
+        headers={
+            "Content-Disposition": f'attachment; filename="daraayi-export-{today}.json"',
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# FR-088 — Account self-deletion
+# ---------------------------------------------------------------------------
+
+@router.delete("/me")
+def delete_me(
+    payload: DeleteAccountRequest,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> dict:
+    """
+    Permanently delete the authenticated user's account and all associated data (FR-088).
+    Requires password confirmation. All sessions are invalidated atomically by the deletion.
+    """
+    email = auth_service.delete_account(current_user, payload.password)
+
+    # Clear the refresh-token cookie for this session.
+    _clear_refresh_cookie(response)
+
+    try:
+        settings = get_settings()
+        if settings.EMAIL_ENABLED:
+            # Production integration point (SRS FR-088d):
+            # Send a deletion confirmation email to `email` within 5 minutes.
+            # Replace this block with an actual email-provider call before deployment.
+            pass
+        else:
+            # Development-only: log the confirmation so manual testing is possible.
+            # PRODUCTION REQUIREMENT: Replace with a real email delivery call before going live.
+            logger.info("Account deletion confirmation for: %s", email)
+    except Exception:
+        # Notification failure must not affect the already-committed deletion (FR-088).
+        logger.exception("Failed to send deletion confirmation for %s", email)
+
+    return {"message": "Your account has been permanently deleted."}

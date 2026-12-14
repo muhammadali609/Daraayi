@@ -12,6 +12,7 @@ from app.services.account import AccountService
 from app.services.auth import AuthService
 from app.services.budget import BudgetService
 from app.services.dashboard import DashboardService
+from app.services.export import ExportService
 from app.services.goal import GoalService
 from app.services.transaction import TransactionService
 
@@ -40,6 +41,10 @@ def get_dashboard_service(db: Session = Depends(get_db)) -> DashboardService:
 
 def get_goal_service(db: Session = Depends(get_db)) -> GoalService:
     return GoalService(db)
+
+
+def get_export_service(db: Session = Depends(get_db)) -> ExportService:
+    return ExportService(db)
 
 
 def get_current_user(

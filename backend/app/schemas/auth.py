@@ -120,3 +120,11 @@ class ResetPasswordRequest(BaseModel):
     @classmethod
     def validate_new_password(cls, v: str) -> str:
         return _validate_password_strength(v)
+
+
+# ---------------------------------------------------------------------------
+# FR-088 — Account self-deletion
+# ---------------------------------------------------------------------------
+
+class DeleteAccountRequest(BaseModel):
+    password: str

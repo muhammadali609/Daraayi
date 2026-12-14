@@ -265,6 +265,30 @@ class AuthService:
         self.db.commit()
 
     # ------------------------------------------------------------------
+    # FR-088 — Account self-deletion
+    # ------------------------------------------------------------------
+
+    def delete_account(self, user: User, password: str) -> str:
+        """
+        Verify the password, then permanently delete the user and all their data.
+        Returns the user's email address so the caller can send a confirmation
+        notification after the deletion is committed.
+        The database CASCADE rules remove all user-owned rows atomically.
+        Email delivery failure must not roll back the deletion (FR-088).
+        """
+        if not verify_password(password, user.password_hash):
+            raise IncorrectCurrentPasswordError()
+
+        email = user.email  # capture before the row is gone
+
+        # A single DELETE lets the DB CASCADE handle every child table atomically:
+        # refresh_tokens, password_reset_tokens, accounts → transactions,
+        # budgets → budget_alerts, savings_goals → goal_contributions.
+        self.db.execute(delete(User).where(User.id == user.id))
+        self.db.commit()
+        return email
+
+    # ------------------------------------------------------------------
     # Private helpers
     # ------------------------------------------------------------------
 
